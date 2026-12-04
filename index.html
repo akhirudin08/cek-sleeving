@@ -132,7 +132,7 @@ footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);fon
 <header><div class="hwrap">
   <div class="brand">
     <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 17h18M5 17v-3M9 17v-2M13 17v-3M17 17v-2M21 17v-3"/><path d="M4 9c4-3 8 3 16 0"/></svg></div>
-    <div><h1>Steel Cord Filament Measurement</h1><p>Sleeving check · 1 garis kecil penggaris = <span id="hdrTick">0.5</span> mm · auto read</p></div>
+    <div><h1>Steel Cord Filament Measurement</h1><p>Sleeving check · 1 garis kecil penggaris = <span id="hdrTick">1</span> mm · auto read</p></div>
   </div>
   <div class="hright">
     <span class="pill" id="statePill"><i class="dot"></i><span id="state">Kamera belum aktif</span></span>
@@ -159,6 +159,7 @@ footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);fon
       <button class="btn primary" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>Start Camera</button>
       <button class="btn" id="stop" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
       <select class="select" id="camSel" title="Pilih kamera" hidden></select>
+      <button class="btn" id="calib" title="Klik 2 garis skala dengan jarak diketahui">Kalibrasi manual</button>
       <span class="spacer"></span>
       <button class="btn primary" id="record" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Catat hasil <kbd>Space</kbd></button>
     </div>
@@ -196,7 +197,7 @@ footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);fon
       <div><div class="k"><i class="sw" style="background:#20df88"></i>Shortest endpoint</div><div class="v mono" id="short">—</div></div>
       <div><div class="k"><i class="sw" style="background:#ff4545"></i>Longest endpoint</div><div class="v mono" id="long">—</div></div>
       <div><div class="k">Garis skala terbaca</div><div class="v mono" id="ticks">—</div></div>
-      <div><div class="k">Jarak antar garis</div><div class="v mono" id="pitch">—</div></div>
+      <div><div class="k">Skala</div><div class="v mono" id="pitch">—</div></div>
     </div>
   </section>
 
@@ -207,8 +208,8 @@ footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);fon
       <div class="step" id="stRul"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div><div class="t"><b>Penggaris</b><span id="stRulT">Menunggu</span></div></div>
       <div class="step" id="stFil"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div><div class="t"><b>Ujung filament</b><span id="detail">Menunggu</span></div></div>
     </div>
-    <div class="field"><label for="tickSel">Skala penggaris<small>Jarak 1 garis kecil</small></label>
-      <select id="tickSel"><option value="0.5" selected>0.5 mm</option><option value="1">1 mm</option><option value="0.25">0.25 mm</option></select></div>
+    <div class="field"><label for="tickSel">Skala penggaris<small>Jarak garis terkecil (auto)</small></label>
+      <select id="tickSel"><option value="1" selected>1 mm</option><option value="0.5">0.5 mm</option><option value="0.25">0.25 mm</option><option value="0.1">0.1 mm</option></select></div>
     <div class="hint">
       <span class="lg"><i class="sw" style="background:#20df88"></i>Shortest</span><span class="lg"><i class="sw" style="background:#ff4545"></i>Longest</span><span class="lg"><i class="sw" style="background:#ffd34e"></i>Tick penggaris</span><br>
       Endpoint dipilih dari track yang muncul berulang di beberapa frame. Kamera dan penggaris harus tetap, bidang kawat sejajar permukaan penggaris.
@@ -224,7 +225,8 @@ const $=s=>document.querySelector(s);
 const video=$('#video'),canvas=$('#overlay'),ctx=canvas.getContext('2d');
 const startB=$('#start'),stopB=$('#stop'),saveB=$('#save'),recB=$('#record'),clearB=$('#clear');
 const work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
-let MM_PER_TICK=0.5;
+let MM_PER_TICK=1;
+let manual=null,calMode=false,calPts=[],mapInfo=null;
 let stream=null,active=false,raf=0,last=0,latest=null,endpointFrames=[],mmHist=[],log=[],frames=0,fpsT=performance.now();
 
 /* ---------- UI helpers ---------- */
@@ -341,13 +343,48 @@ function detectWireTips(data,w,h){
  return merged;
 }
 
+function detectScale(gray,w,h){
+ // Cari pitch garis skala terkecil (garis 1 mm) lewat autokorelasi beberapa strip, lalu fit comb linear.
+ const strips=8,sh=Math.floor(h*.14),D=new Float32Array(w),minLag=Math.max(16,Math.round(w*.016)),maxLag=Math.round(w*.12);
+ const acf=new Float32Array(maxLag+2);
+ for(let s=0;s<strips;s++){
+  const y0=Math.floor((h-sh)*s/(strips-1)),p=new Float32Array(w);
+  for(let x=0;x<w;x++){let a=0;for(let y=y0;y<y0+sh;y+=2)a+=gray[y*w+x];p[x]=a/Math.ceil(sh/2);}
+  const d=new Float32Array(w);
+  for(let x=10;x<w-10;x++){let m=0;for(let k=-10;k<=10;k++)m+=p[x+k];m/=21;d[x]=Math.max(0,m-p[x]);}
+  let e=0;for(let x=0;x<w;x++)e+=d[x]*d[x];if(e<1)continue;
+  for(let L=minLag;L<=maxLag;L++){let a=0;for(let x=10;x<w-L-10;x++)a+=d[x]*d[x+L];acf[L]+=a/e;}
+  for(let x=0;x<w;x++)D[x]+=d[x];
+ }
+ let best=0;for(let L=minLag;L<=maxLag;L++)if(acf[L]>best)best=acf[L];
+ if(best<.8)return null;
+ let P=0;
+ for(let L=minLag+1;L<maxLag;L++)if(acf[L]>=best*.75&&acf[L]>=acf[L-1]&&acf[L]>=acf[L+1]){P=L+(acf[L-1]-acf[L+1])/(2*(acf[L-1]-2*acf[L]+acf[L+1])||1);break;}
+ if(!P)return null;
+ // fit comb: puncak D yang sejajar kelipatan P
+ const sm=new Float32Array(w);for(let x=2;x<w-2;x++)sm[x]=(D[x-2]+D[x-1]+D[x]+D[x+1]+D[x+2])/5;
+ const mx=Math.max(...sm),pk=[];
+ for(let x=6;x<w-6;x++)if(sm[x]>mx*.25&&sm[x]>=sm[x-1]&&sm[x]>sm[x+1])pk.push(x);
+ let x0=pk[0]||0,pts=pk;
+ for(let it=0;it<4;it++){
+  const q=pts.map(x=>({k:Math.round((x-x0)/P),x})).filter(o=>Math.abs(o.x-(x0+o.k*P))<P*.18);
+  if(q.length<4)break;
+  const n=q.length,sk=q.reduce((a,o)=>a+o.k,0),sx=q.reduce((a,o)=>a+o.x,0),skk=q.reduce((a,o)=>a+o.k*o.k,0),skx=q.reduce((a,o)=>a+o.k*o.x,0);
+  const den=n*skk-sk*sk;if(Math.abs(den)<1e-6)break;
+  P=(n*skx-sk*sx)/den;x0=(sx-P*sk)/n;pts=q.map(o=>o.x);
+ }
+ const ticks=[];for(let k=Math.ceil(-x0/P);x0+k*P<w;k++)ticks.push(x0+k*P);
+ return {pitch:P,x0,ticks,strength:best,n:pts.length};
+}
+
 function analyse(){
  const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;
  const s=Math.min(1,1100/vw),w=Math.round(vw*s),h=Math.round(vh*s);
  work.width=w;work.height=h;wctx.drawImage(video,0,0,w,h);
  const im=wctx.getImageData(0,0,w,h),data=im.data,gray=new Uint8Array(w*h);
  for(let i=0,p=0;i<data.length;i+=4,p++)gray[p]=(0.299*data[i]+0.587*data[i+1]+0.114*data[i+2])|0;
- const tickXs=detectTicks(gray,w,h),tips=detectWireTips(data,w,h);
+ const sc=detectScale(gray,w,h),tips=detectWireTips(data,w,h),tickXs=sc?sc.ticks:[];
+ const pxmm=manual?manual*s:(sc?sc.pitch/MM_PER_TICK:null);
  let selected=null,mm=null;
  endpointFrames.push(tips.length>=2?tips.map(p=>({x:p.x,y:p.y})):[]);
  if(endpointFrames.length>12)endpointFrames.shift();
@@ -366,15 +403,14 @@ function analyse(){
  }
  const persistent=tracks.filter(tr=>tr.frames.size>=5).map(tr=>({x:median(tr.points.map(p=>p.x)),y:median(tr.points.map(p=>p.y)),seen:tr.frames.size}));
  persistent.sort((a,b)=>a.x-b.x);
- if(persistent.length>=2&&tickXs.length>=4){
+ if(persistent.length>=2&&pxmm){
   const shortest=persistent[0],longest=persistent[persistent.length-1];
-  const c1=rulerCoordinate(shortest.x,tickXs),c2=rulerCoordinate(longest.x,tickXs);
-  if(c1!==null&&c2!==null){mm=Math.abs(c2-c1)*MM_PER_TICK;selected={shortest,longest};}
+  mm=Math.abs(longest.x-shortest.x)/pxmm;selected={shortest,longest};
  }
- const gaps=[];for(let i=1;i<tickXs.length;i++)gaps.push(tickXs[i]-tickXs[i-1]);
- $('#tickChip').textContent=tickXs.length+' garis';
+ const pmTxt=pxmm?(pxmm/s).toFixed(1)+' px/mm'+(manual?' (manual)':''):'—';
+  $('#tickChip').textContent=tickXs.length+' garis';
  $('#ticks').textContent=tickXs.length?tickXs.length+' garis':'—';
- setStep('#stRul',tickXs.length>=4,tickXs.length>=4?tickXs.length+' garis terbaca':(tickXs.length?'Belum cukup jelas ('+tickXs.length+')':'Belum terbaca'),'#stRulT');
+ setStep('#stRul',!!pxmm,pxmm?(manual?'Kalibrasi manual · ':'Auto · ')+pmTxt:'Belum terbaca · coba Kalibrasi manual','#stRulT');
  if(selected&&mm!==null&&Number.isFinite(mm)){
   const a=selected.shortest,b=selected.longest;
   mmHist.push(mm);if(mmHist.length>8)mmHist.shift();
@@ -384,7 +420,7 @@ function analyse(){
   $('#result').textContent=sm.toFixed(2);$('#hudVal').textContent=sm.toFixed(2);$('#res').textContent=sm.toFixed(2)+' mm';
   $('#quality').textContent=`Tracked · ${persistent.length} track filament`;
   $('#short').textContent=`x ${(a.x/s).toFixed(0)} px`;$('#long').textContent=`x ${(b.x/s).toFixed(0)} px`;
-  $('#pitch').textContent=median(gaps).toFixed(1)+' px';
+  $('#pitch').textContent=pmTxt;
   $('#stabTxt').textContent=Math.round(stab*100)+'%';
   const bar=$('#stabBar');bar.style.width=(stab*100)+'%';bar.style.background=stab>.75?'var(--accent)':stab>.4?'var(--warn)':'var(--danger)';
   setStep('#stFil',true,`${persistent.length} track bertahan (≥5 dari 12 frame)`,'#detail');
@@ -393,8 +429,8 @@ function analyse(){
  }else{
   latest=null;recB.disabled=true;mmHist=[];
   $('#result').textContent='—';$('#hudVal').textContent='…';$('#res').textContent='Tracking…';
-  $('#quality').textContent=tickXs.length<4?'Penggaris belum terbaca cukup jelas':`Mengumpulkan track stabil (${persistent.length})`;
-  $('#short').textContent='—';$('#long').textContent='—';$('#pitch').textContent=gaps.length?median(gaps).toFixed(1)+' px':'—';
+  $('#quality').textContent=!pxmm?'Skala penggaris belum terbaca':`Mengumpulkan track stabil (${persistent.length})`;
+  $('#short').textContent='—';$('#long').textContent='—';$('#pitch').textContent=pmTxt;
   $('#stabTxt').textContent='—';$('#stabBar').style.width='0';
   setStep('#stFil',false,`Kandidat ${tips.length} · persisten ${persistent.length}`,'#detail');
   draw(w,h,vw,vh,tickXs,tips,null);
@@ -406,7 +442,9 @@ function draw(w,h,vw,vh,ticks,tips,chosen){
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
  const ar=vw/vh,cr=r.width/r.height;let dw,dh,ox,oy;if(ar>cr){dw=r.width;dh=dw/ar;ox=0;oy=(r.height-dh)/2;}else{dh=r.height;dw=dh*ar;oy=0;ox=(r.width-dw)/2;}
  const map=p=>({x:ox+p.x/w*dw,y:oy+p.y/h*dh});
- for(const x of ticks){const p=map({x,y:h*.62});ctx.strokeStyle='rgba(255,210,65,.7)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x,p.y-8);ctx.lineTo(p.x,p.y+8);ctx.stroke();}
+ mapInfo={ox,oy,dw,dh,vw,vh};
+ for(const q of calPts){const m={x:ox+q.x/vw*dw,y:oy+q.y/vh*dh};ctx.strokeStyle='#38bdf8';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(m.x,m.y-16);ctx.lineTo(m.x,m.y+16);ctx.stroke();}
+ for(const x of ticks){const p=map({x,y:h*.30});ctx.strokeStyle='rgba(255,210,65,.8)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x,p.y-14);ctx.lineTo(p.x,p.y+14);ctx.stroke();}
  for(const p of tips){const q=map(p);ctx.fillStyle='#ffd34e';ctx.beginPath();ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill();}
  if(chosen){
   const A=map(chosen.a),B=map(chosen.b);
@@ -445,6 +483,17 @@ saveB.onclick=()=>{
 startB.onclick=()=>startCamera();stopB.onclick=stopCamera;recB.onclick=record;
 $('#camSel').onchange=e=>startCamera(e.target.value);
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('select,input,button')&&!recB.disabled){e.preventDefault();record();}});
+const calB=$('#calib');
+function calUI(){calB.textContent=manual?'Skala manual ✕ reset':calMode?'Klik 2 garis skala…':'Kalibrasi manual';canvas.style.pointerEvents=calMode?'auto':'none';canvas.style.cursor=calMode?'crosshair':'';}
+calB.onclick=()=>{if(manual){manual=null;mmHist=[];}else{calMode=!calMode;calPts=[];}calUI();};
+canvas.addEventListener('click',e=>{
+ if(!calMode||!mapInfo)return;const r=canvas.getBoundingClientRect(),m=mapInfo;
+ calPts.push({x:(e.clientX-r.left-m.ox)/m.dw*m.vw,y:(e.clientY-r.top-m.oy)/m.dh*m.vh});
+ if(calPts.length<2)return;
+ const d=Math.abs(calPts[1].x-calPts[0].x),v=parseFloat((prompt('Jarak kedua garis yang Anda klik (mm)?','10')||'').replace(',','.'));
+ if(d>5&&v>0){manual=d/v;mmHist=[];toast('Skala manual: '+manual.toFixed(1)+' px/mm');}
+ calMode=false;calPts=[];calUI();
+});
 renderLog();
 })();
 </script>
