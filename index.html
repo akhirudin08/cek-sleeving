@@ -312,7 +312,10 @@ function rulerCoordinate(x,ticks){
  return i+(x-ticks[i])/gap;
 }
 function detectWireTips(data,w,h){
- const rows=[],y0=Math.floor(h*.19),y1=Math.floor(h*.47);
+ const rows=[],y0=Math.floor(h*.02),y1=Math.floor(h*.47);
+ const isW=(x,y)=>{const p=(y*w+x)*4,r=data[p],g=data[p+1],b=data[p+2];return r>38&&r>g*1.035&&g>b*1.04&&(r-g)>2;};
+ // ujung asli: tidak ada kawat lagi di kanan (bukan sekadar celah kilap di tengah kawat)
+ const isEnd=(x,y)=>{let n=0,t=0;const xe=Math.min(w-1,x+Math.round(w*.06));for(let yy=Math.max(0,y-2);yy<=Math.min(h-1,y+2);yy++)for(let xx=x+6;xx<=xe;xx+=2){t++;if(isW(xx,yy))n++;}return t<4||n/t<.15;};
  for(let y=y0;y<y1;y++){
   let run=-1,last=-1;
   for(let x=1;x<w-1;x++){
@@ -320,9 +323,9 @@ function detectWireTips(data,w,h){
    // Bronze/copper wire cue. Avoid dark neutral ruler marks.
    const warm=(r>38&&r>g*1.035&&g>b*1.04&&(r-g)>2);
    if(warm){if(run<0)run=x;last=x;}
-   else if(run>=0&&x-last>3){if(last-run>w*.055)rows.push({x:last,y,len:last-run});run=-1;}
+   else if(run>=0&&x-last>3){if(last-run>w*.055&&isEnd(last,y))rows.push({x:last,y,len:last-run});run=-1;}
   }
-  if(run>=0&&last-run>w*.055)rows.push({x:last,y,len:last-run});
+  if(run>=0&&last-run>w*.055&&isEnd(last,y))rows.push({x:last,y,len:last-run});
  }
  // Group adjacent image rows belonging to the same filament strand.
  rows.sort((a,b)=>a.y-b.y);
@@ -342,6 +345,7 @@ function detectWireTips(data,w,h){
  for(const p of tips){const q=merged[merged.length-1];if(q&&Math.abs(q.y-p.y)<Math.max(4,h*.009)){q.x=median([q.x,p.x]);q.y=median([q.y,p.y]);q.support+=p.support;}else merged.push({...p});}
  return merged;
 }
+
 
 function detectScale(gray,w,h){
  // Cari pitch garis skala terkecil (garis 1 mm) lewat autokorelasi beberapa strip, lalu fit comb linear.
