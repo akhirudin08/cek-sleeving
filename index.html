@@ -1,1 +1,451 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steel Cord Filament Measurement v0.8</title>
+<style>
+:root{
+  --bg:#f3f5f8;--surface:#ffffff;--surface-2:#f6f8fb;--line:#e3e8ef;--text:#0f1b2a;--muted:#64748b;
+  --accent:#10b981;--accent-ink:#04664a;--accent-soft:#e7f8f1;--danger:#ef4444;--warn:#f59e0b;--info:#3b82f6;
+  --stage:#0b1118;--shadow:0 1px 2px rgba(15,27,42,.04),0 8px 24px rgba(15,27,42,.06);
+  --radius:16px;
+}
+:root[data-theme="dark"]{
+  --bg:#0a0f16;--surface:#111925;--surface-2:#162030;--line:#223044;--text:#e8eef6;--muted:#8a9bb0;
+  --accent:#34d399;--accent-ink:#6ee7b7;--accent-soft:#0f2a24;--stage:#05080c;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:14px;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit}
 
+/* Header */
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface) 85%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hwrap{max-width:1440px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#10b981,#0ea5e9);display:grid;place-items:center;flex:none;box-shadow:0 4px 12px rgba(16,185,129,.35)}
+.logo svg{width:22px;height:22px}
+.brand h1{margin:0;font-size:15px;letter-spacing:.2px;line-height:1.2}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hright{display:flex;align-items:center;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#94a3b8}
+.pill.live{color:var(--accent-ink);background:var(--accent-soft);border-color:transparent}
+.pill.live .dot{background:var(--accent);animation:pulse 1.4s infinite}
+.pill.err{color:var(--danger)}.pill.err .dot{background:var(--danger)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.6)}100%{box-shadow:0 0 0 8px rgba(16,185,129,0)}}
+.icon-btn{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--surface);cursor:pointer;display:grid;place-items:center;transition:.15s}
+.icon-btn:hover{background:var(--surface-2)}
+.icon-btn svg{width:18px;height:18px}
+
+/* Layout */
+main{max-width:1440px;margin:20px auto;padding:0 20px;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,.8fr);gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.card-h{padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line)}
+.card-h h2{margin:0;font-size:14px;font-weight:700}
+.card-h .sub{font-size:12px;color:var(--muted)}
+
+/* Stage */
+.stage{position:relative;background:var(--stage);aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.empty{position:relative;text-align:center;color:#9fb0c3;padding:24px;max-width:420px}
+.empty .ring{width:72px;height:72px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;background:rgba(52,211,153,.08);border:1px dashed rgba(52,211,153,.4)}
+.empty svg{width:30px;height:30px;color:#34d399}
+.empty h3{margin:0 0 6px;color:#e8eef6;font-size:16px}
+.empty p{margin:0;line-height:1.6;font-size:13px}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none}
+.hud .chip{background:rgba(5,8,12,.65);backdrop-filter:blur(6px);color:#e8eef6;border:1px solid rgba(255,255,255,.1);padding:5px 10px;border-radius:8px;font-size:11px;font-weight:600;letter-spacing:.4px}
+.hud .chip b{color:#34d399}
+.hud-read{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(5,8,12,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:8px 16px;color:#fff;font-weight:700;font-size:22px;pointer-events:none}
+.hud-read small{font-size:12px;color:#9fb0c3;font-weight:600;margin-left:4px}
+
+/* Toolbar */
+.toolbar{padding:14px 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);background:var(--surface-2)}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);padding:9px 14px;border-radius:10px;font-weight:600;cursor:pointer;transition:.15s;font-size:13px}
+.btn svg{width:16px;height:16px}
+.btn:hover:not(:disabled){transform:translateY(-1px);border-color:#cbd5e1}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:#03281d;border-color:transparent;box-shadow:0 4px 14px rgba(16,185,129,.35)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.06)}
+.btn.danger{color:var(--danger)}
+.spacer{flex:1}
+.select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;max-width:220px;font-size:13px}
+kbd{font-family:inherit;font-size:10px;background:rgba(0,0,0,.12);padding:1px 6px;border-radius:5px;margin-left:2px}
+
+/* Side */
+.reading{padding:22px 20px;background:linear-gradient(160deg,var(--accent-soft),transparent 70%)}
+.reading .lbl{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted);text-transform:uppercase}
+.reading .val{display:flex;align-items:baseline;gap:8px;margin:8px 0 4px}
+.reading .val strong{font-size:54px;line-height:1;font-weight:800;letter-spacing:-1.5px;color:var(--accent-ink)}
+.reading .val span{font-size:18px;font-weight:700;color:var(--muted)}
+.reading .q{font-size:12px;color:var(--muted);min-height:18px}
+.stab{margin-top:16px}
+.stab-top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+.bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .3s,background .3s}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.grid2>div{background:var(--surface);padding:14px 18px}
+.grid2 .k{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.grid2 .v{font-size:16px;font-weight:700}
+.sw{width:9px;height:9px;border-radius:50%}
+.steps{padding:6px 18px 14px}
+.step{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border:0}
+.step .ic{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);flex:none}
+.step .ic svg{width:14px;height:14px}
+.step.ok .ic{background:var(--accent);border-color:transparent;color:#03281d}
+.step .t{flex:1;min-width:0}.step .t b{display:block;font-size:13px}.step .t span{font-size:12px;color:var(--muted)}
+.field{padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.field label{font-size:13px;font-weight:600}.field small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:2px}
+.field select{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.hint{padding:14px 18px;font-size:12px;line-height:1.7;color:var(--muted);background:var(--surface-2);border-top:1px solid var(--line)}
+.hint .lg{display:inline-flex;align-items:center;gap:5px;margin-right:10px;white-space:nowrap}
+
+/* Log */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line)}
+.stats>div{background:var(--surface);padding:14px 18px}
+.stats .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:700}
+.stats .v{font-size:20px;font-weight:800;margin-top:4px}
+.tablewrap{max-height:320px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{position:sticky;top:0;background:var(--surface-2);text-align:left;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);padding:10px 18px;border-bottom:1px solid var(--line)}
+td{padding:10px 18px;border-bottom:1px solid var(--line)}
+tr:hover td{background:var(--surface-2)}
+td .x{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:4px 8px;border-radius:6px}
+td .x:hover{color:var(--danger);background:var(--surface-2)}
+.noresult{padding:36px 18px;text-align:center;color:var(--muted);font-size:13px}
+.tag{padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
+.tag.good{background:var(--accent-soft);color:var(--accent-ink)}
+.tag.mid{background:rgba(245,158,11,.14);color:#b45309}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#0f1b2a;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);font-size:12px;line-height:1.7}
+
+@media(max-width:1000px){main{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.brand p{display:none}}
+@media(max-width:560px){.hwrap{padding:10px 14px}main{padding:0 14px}.reading .val strong{font-size:44px}.hud-read{font-size:17px}.toolbar .select{max-width:100%;flex:1 1 100%}.spacer{display:none}}
+</style></head>
+<body>
+<header><div class="hwrap">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 17h18M5 17v-3M9 17v-2M13 17v-3M17 17v-2M21 17v-3"/><path d="M4 9c4-3 8 3 16 0"/></svg></div>
+    <div><h1>Steel Cord Filament Measurement</h1><p>Sleeving check · 1 garis kecil penggaris = <span id="hdrTick">0.5</span> mm · auto read</p></div>
+  </div>
+  <div class="hright">
+    <span class="pill" id="statePill"><i class="dot"></i><span id="state">Kamera belum aktif</span></span>
+    <button class="icon-btn" id="theme" title="Ganti tema" aria-label="Ganti tema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  </div>
+</div></header>
+
+<main>
+<div class="col">
+  <section class="card">
+    <div class="card-h"><h2>Live inspection</h2><span class="sub" id="res">—</span></div>
+    <div class="stage">
+      <video id="video" autoplay muted playsinline hidden></video>
+      <canvas id="overlay"></canvas>
+      <div class="empty" id="empty">
+        <div class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></div>
+        <h3>Kamera belum dimulai</h3>
+        <p>Pasang kamera dan penggaris tetap, lalu tekan <b>Start Camera</b> untuk mendeteksi ujung filament dan garis penggaris secara otomatis.</p>
+      </div>
+      <div class="hud" id="hud" hidden><span class="chip">● <b>LIVE</b> <span id="fps" class="mono">0</span> fps</span><span class="chip mono" id="tickChip">0 garis</span></div>
+      <div class="hud-read mono" id="hudRead" hidden><span id="hudVal">—</span><small>mm</small></div>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>Start Camera</button>
+      <button class="btn" id="stop" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
+      <select class="select" id="camSel" title="Pilih kamera" hidden></select>
+      <span class="spacer"></span>
+      <button class="btn primary" id="record" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Catat hasil <kbd>Space</kbd></button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Riwayat pengukuran</h2>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="save" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Export CSV</button>
+        <button class="btn danger" id="clear" disabled>Hapus semua</button>
+      </div>
+    </div>
+    <div class="stats">
+      <div><div class="k">Jumlah</div><div class="v mono" id="sN">0</div></div>
+      <div><div class="k">Rata-rata</div><div class="v mono" id="sAvg">—</div></div>
+      <div><div class="k">Min</div><div class="v mono" id="sMin">—</div></div>
+      <div><div class="k">Max</div><div class="v mono" id="sMax">—</div></div>
+    </div>
+    <div class="tablewrap">
+      <table><thead><tr><th>#</th><th>Waktu</th><th>Jarak (mm)</th><th>Stabilitas</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="noresult" id="noRows">Belum ada data. Tekan <b>Catat hasil</b> saat pembacaan sudah stabil.</div>
+    </div>
+  </section>
+</div>
+
+<aside class="col">
+  <section class="card">
+    <div class="reading">
+      <div class="lbl">Jarak filament terpendek ↔ terpanjang</div>
+      <div class="val"><strong class="mono" id="result">—</strong><span>mm</span></div>
+      <div class="q" id="quality">Menunggu kamera</div>
+      <div class="stab"><div class="stab-top"><span>Stabilitas pembacaan</span><span class="mono" id="stabTxt">—</span></div><div class="bar"><i id="stabBar"></i></div></div>
+    </div>
+    <div class="grid2">
+      <div><div class="k"><i class="sw" style="background:#20df88"></i>Shortest endpoint</div><div class="v mono" id="short">—</div></div>
+      <div><div class="k"><i class="sw" style="background:#ff4545"></i>Longest endpoint</div><div class="v mono" id="long">—</div></div>
+      <div><div class="k">Garis skala terbaca</div><div class="v mono" id="ticks">—</div></div>
+      <div><div class="k">Jarak antar garis</div><div class="v mono" id="pitch">—</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Status deteksi</h2></div>
+    <div class="steps">
+      <div class="step" id="stCam"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div><div class="t"><b>Kamera</b><span id="stCamT">Belum aktif</span></div></div>
+      <div class="step" id="stRul"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div><div class="t"><b>Penggaris</b><span id="stRulT">Menunggu</span></div></div>
+      <div class="step" id="stFil"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div><div class="t"><b>Ujung filament</b><span id="detail">Menunggu</span></div></div>
+    </div>
+    <div class="field"><label for="tickSel">Skala penggaris<small>Jarak 1 garis kecil</small></label>
+      <select id="tickSel"><option value="0.5" selected>0.5 mm</option><option value="1">1 mm</option><option value="0.25">0.25 mm</option></select></div>
+    <div class="hint">
+      <span class="lg"><i class="sw" style="background:#20df88"></i>Shortest</span><span class="lg"><i class="sw" style="background:#ff4545"></i>Longest</span><span class="lg"><i class="sw" style="background:#ffd34e"></i>Tick penggaris</span><br>
+      Endpoint dipilih dari track yang muncul berulang di beberapa frame. Kamera dan penggaris harus tetap, bidang kawat sejajar permukaan penggaris.
+    </div>
+  </section>
+</aside>
+</main>
+<footer>Prototype v0.8 · JavaScript Canvas tanpa library eksternal. Deteksi ujung filament dan pembacaan tick masih eksperimental; validasi dengan alat ukur referensi sebelum dipakai untuk keputusan QC. Kamera butuh HTTPS atau localhost.</footer>
+<div class="toast" id="toast"></div>
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const video=$('#video'),canvas=$('#overlay'),ctx=canvas.getContext('2d');
+const startB=$('#start'),stopB=$('#stop'),saveB=$('#save'),recB=$('#record'),clearB=$('#clear');
+const work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
+let MM_PER_TICK=0.5;
+let stream=null,active=false,raf=0,last=0,latest=null,endpointFrames=[],mmHist=[],log=[],frames=0,fpsT=performance.now();
+
+/* ---------- UI helpers ---------- */
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),1800);}
+function setState(txt,cls){$('#state').textContent=txt;$('#statePill').className='pill '+(cls||'');}
+function setStep(id,ok,txt,tid){$(id).classList.toggle('ok',!!ok);if(tid)$(tid).textContent=txt;}
+(function theme(){const r=document.documentElement,sv=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';r.dataset.theme=sv;$('#theme').onclick=()=>{r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';};})();
+$('#tickSel').onchange=e=>{MM_PER_TICK=parseFloat(e.target.value);$('#hdrTick').textContent=MM_PER_TICK;mmHist=[];};
+
+/* ---------- Camera ---------- */
+function fitCanvas(){const r=video.getBoundingClientRect(),d=window.devicePixelRatio||1;canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d));ctx.setTransform(d,0,0,d,0,0);}
+window.addEventListener('resize',fitCanvas);
+async function listCams(){try{const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==='videoinput');const sel=$('#camSel');if(d.length<2){sel.hidden=true;return;}const cur=stream&&stream.getVideoTracks()[0].getSettings().deviceId;sel.innerHTML=d.map((x,i)=>`<option value="${x.deviceId}" ${x.deviceId===cur?'selected':''}>${x.label||'Kamera '+(i+1)}</option>`).join('');sel.hidden=false;}catch(e){}}
+async function openStream(deviceId){
+  const v={width:{ideal:1920},height:{ideal:1080}};
+  if(deviceId)v.deviceId={exact:deviceId};else v.facingMode={ideal:'environment'};
+  return navigator.mediaDevices.getUserMedia({video:v,audio:false});
+}
+async function startCamera(deviceId){try{
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await openStream(deviceId);
+  video.srcObject=stream;await video.play();video.hidden=false;$('#empty').hidden=true;$('#hud').hidden=false;$('#hudRead').hidden=false;
+  active=true;startB.disabled=true;stopB.disabled=false;setState('Live auto scan','live');
+  setStep('#stCam',true,'Aktif · '+video.videoWidth+'×'+video.videoHeight,'#stCamT');
+  fitCanvas();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);listCams();
+}catch(e){setState('Camera error','err');$('#empty').hidden=false;$('#empty').querySelector('p').textContent='Izinkan akses kamera. Jika file lokal diblokir, jalankan lewat localhost/HTTPS. ('+e.message+')';}}
+function stopCamera(){active=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;$('#empty').hidden=false;$('#hud').hidden=true;$('#hudRead').hidden=true;
+  ctx.clearRect(0,0,canvas.width,canvas.height);startB.disabled=false;stopB.disabled=true;recB.disabled=true;setState('Dihentikan','');
+  setStep('#stCam',false,'Dihentikan','#stCamT');setStep('#stRul',false,'Menunggu','#stRulT');setStep('#stFil',false,'Menunggu','#detail');
+  $('#result').textContent='—';$('#hudVal').textContent='—';$('#quality').textContent='Kamera berhenti';latest=null;endpointFrames=[];mmHist=[];}
+function loop(t){if(!active)return;if(t-last>160&&video.videoWidth){last=t;analyse();frames++;const dt=performance.now()-fpsT;if(dt>1000){$('#fps').textContent=(frames*1000/dt).toFixed(1);frames=0;fpsT=performance.now();}}raf=requestAnimationFrame(loop);}
+
+/* ---------- Detection (logika asli, tidak diubah) ---------- */
+function median(a){const b=a.slice().sort((x,y)=>x-y);return b[Math.floor(b.length/2)]||0;}
+function detectTicks(gray,w,h){
+ // Tick marks are vertical dark strokes. Score each image column in the ruler band.
+ const y0=Math.floor(h*.27),y1=Math.floor(h*.66),score=new Float32Array(w);
+ for(let x=5;x<w-5;x++){
+  let s=0,n=0;
+  for(let y=y0;y<y1;y+=2){
+   const c=gray[y*w+x];
+   let near=0,k=0;
+   for(let dx=-4;dx<=4;dx++)if(dx!==0){near+=gray[y*w+x+dx];k++;}
+   const local=near/k;
+   if(c<local-5)s+=Math.min(65,local-c);
+   n++;
+  }
+  score[x]=s/Math.max(1,n);
+ }
+ // Smooth column response and select local maxima with non-maximum suppression.
+ const sm=new Float32Array(w);
+ for(let x=2;x<w-2;x++)sm[x]=(score[x-2]+score[x-1]+score[x]+score[x+1]+score[x+2])/5;
+ const vals=Array.from(sm).slice(5,w-5).sort((a,b)=>a-b);
+ const med=median(vals),max=vals[vals.length-1]||0;
+ const threshold=med+(max-med)*.17;
+ let peaks=[];
+ for(let x=7;x<w-7;x++)if(sm[x]>threshold&&sm[x]>=sm[x-1]&&sm[x]>=sm[x+1])peaks.push({x,score:sm[x]});
+ peaks.sort((a,b)=>b.score-a.score);
+ const chosen=[];
+ const minGap=Math.max(9,Math.round(w*.010));
+ for(const p of peaks){if(chosen.every(q=>Math.abs(q.x-p.x)>minGap))chosen.push(p);}
+ chosen.sort((a,b)=>a.x-b.x);
+ // Keep the dominant repeating 1-mm ruler sequence; ignore isolated scratches.
+ if(chosen.length<4)return [];
+ const gaps=[];for(let i=1;i<chosen.length;i++){const d=chosen[i].x-chosen[i-1].x;if(d>=Math.max(12,w*.012)&&d<=Math.min(90,w*.09))gaps.push(d);}
+ if(gaps.length<3)return chosen.map(p=>p.x);
+ const pitch=median(gaps);
+ const filtered=[chosen[0]];
+ for(let i=1;i<chosen.length;i++){
+   const gap=chosen[i].x-filtered[filtered.length-1].x;
+   if(gap>=pitch*.55&&gap<=pitch*1.55)filtered.push(chosen[i]);
+   else if(gap<pitch*.55&&chosen[i].score>filtered[filtered.length-1].score)filtered[filtered.length-1]=chosen[i];
+ }
+ return filtered.map(p=>p.x);
+}
+function rulerCoordinate(x,ticks){
+ if(ticks.length<2)return null;
+ let i=0;
+ while(i<ticks.length-2&&x>ticks[i+1])i++;
+ if(x<ticks[0])return (x-ticks[0])/(ticks[1]-ticks[0]);
+ if(x>ticks[ticks.length-1]){const n=ticks.length-1;return n+(x-ticks[n])/(ticks[n]-ticks[n-1]);}
+ const gap=ticks[i+1]-ticks[i];
+ return i+(x-ticks[i])/gap;
+}
+function detectWireTips(data,w,h){
+ const rows=[],y0=Math.floor(h*.19),y1=Math.floor(h*.47);
+ for(let y=y0;y<y1;y++){
+  let run=-1,last=-1;
+  for(let x=1;x<w-1;x++){
+   const p=(y*w+x)*4,r=data[p],g=data[p+1],b=data[p+2];
+   // Bronze/copper wire cue. Avoid dark neutral ruler marks.
+   const warm=(r>38&&r>g*1.035&&g>b*1.04&&(r-g)>2);
+   if(warm){if(run<0)run=x;last=x;}
+   else if(run>=0&&x-last>3){if(last-run>w*.055)rows.push({x:last,y,len:last-run});run=-1;}
+  }
+  if(run>=0&&last-run>w*.055)rows.push({x:last,y,len:last-run});
+ }
+ // Group adjacent image rows belonging to the same filament strand.
+ rows.sort((a,b)=>a.y-b.y);
+ const groups=[],ytol=Math.max(2,Math.round(h*.006));
+ for(const p of rows){
+  let g=null;
+  for(let j=groups.length-1;j>=0;j--){if(p.y-groups[j].lastY>ytol*2)break;if(Math.abs(p.y-groups[j].meanY)<=ytol&&Math.abs(p.x-groups[j].meanX)<w*.12){g=groups[j];break;}}
+  if(!g){g={pts:[],lastY:p.y,meanY:p.y,meanX:p.x};groups.push(g);}
+  g.pts.push(p);g.lastY=p.y;g.meanY=g.pts.reduce((s,q)=>s+q.y,0)/g.pts.length;g.meanX=g.pts.reduce((s,q)=>s+q.x,0)/g.pts.length;
+ }
+ const tips=groups.filter(g=>g.pts.length>=2).map(g=>({
+  x:median(g.pts.map(p=>p.x)),y:median(g.pts.map(p=>p.y)),support:g.pts.length
+ })).filter(p=>p.x>w*.08&&p.x<w*.98);
+ // Merge duplicate detections of the same wire edge.
+ tips.sort((a,b)=>a.y-b.y);
+ const merged=[];
+ for(const p of tips){const q=merged[merged.length-1];if(q&&Math.abs(q.y-p.y)<Math.max(4,h*.009)){q.x=median([q.x,p.x]);q.y=median([q.y,p.y]);q.support+=p.support;}else merged.push({...p});}
+ return merged;
+}
+
+function analyse(){
+ const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;
+ const s=Math.min(1,1100/vw),w=Math.round(vw*s),h=Math.round(vh*s);
+ work.width=w;work.height=h;wctx.drawImage(video,0,0,w,h);
+ const im=wctx.getImageData(0,0,w,h),data=im.data,gray=new Uint8Array(w*h);
+ for(let i=0,p=0;i<data.length;i+=4,p++)gray[p]=(0.299*data[i]+0.587*data[i+1]+0.114*data[i+2])|0;
+ const tickXs=detectTicks(gray,w,h),tips=detectWireTips(data,w,h);
+ let selected=null,mm=null;
+ endpointFrames.push(tips.length>=2?tips.map(p=>({x:p.x,y:p.y})):[]);
+ if(endpointFrames.length>12)endpointFrames.shift();
+ const tracks=[],minYGap=Math.max(7,h*.012),minXGap=Math.max(18,w*.018);
+ for(let fi=0;fi<endpointFrames.length;fi++){
+  for(const p of endpointFrames[fi]){
+   let best=null,bestDist=Infinity;
+   for(const tr of tracks){
+    const tx=median(tr.points.map(q=>q.x)),ty=median(tr.points.map(q=>q.y));
+    const dx=Math.abs(p.x-tx),dy=Math.abs(p.y-ty);
+    if(dx<minXGap&&dy<minYGap){const dist=dx/minXGap+dy/minYGap;if(dist<bestDist){best=tr;bestDist=dist;}}
+   }
+   if(!best){best={points:[],frames:new Set()};tracks.push(best);}
+   best.points.push(p);best.frames.add(fi);
+  }
+ }
+ const persistent=tracks.filter(tr=>tr.frames.size>=5).map(tr=>({x:median(tr.points.map(p=>p.x)),y:median(tr.points.map(p=>p.y)),seen:tr.frames.size}));
+ persistent.sort((a,b)=>a.x-b.x);
+ if(persistent.length>=2&&tickXs.length>=4){
+  const shortest=persistent[0],longest=persistent[persistent.length-1];
+  const c1=rulerCoordinate(shortest.x,tickXs),c2=rulerCoordinate(longest.x,tickXs);
+  if(c1!==null&&c2!==null){mm=Math.abs(c2-c1)*MM_PER_TICK;selected={shortest,longest};}
+ }
+ const gaps=[];for(let i=1;i<tickXs.length;i++)gaps.push(tickXs[i]-tickXs[i-1]);
+ $('#tickChip').textContent=tickXs.length+' garis';
+ $('#ticks').textContent=tickXs.length?tickXs.length+' garis':'—';
+ setStep('#stRul',tickXs.length>=4,tickXs.length>=4?tickXs.length+' garis terbaca':(tickXs.length?'Belum cukup jelas ('+tickXs.length+')':'Belum terbaca'),'#stRulT');
+ if(selected&&mm!==null&&Number.isFinite(mm)){
+  const a=selected.shortest,b=selected.longest;
+  mmHist.push(mm);if(mmHist.length>8)mmHist.shift();
+  const sm=median(mmHist),spread=Math.max(...mmHist)-Math.min(...mmHist);
+  const stab=mmHist.length<4?0:Math.max(0,Math.min(1,1-spread/(MM_PER_TICK*2)));
+  latest={mm:sm,spread,stab,tips:persistent.length,tickCount:tickXs.length,time:new Date()};
+  $('#result').textContent=sm.toFixed(2);$('#hudVal').textContent=sm.toFixed(2);$('#res').textContent=sm.toFixed(2)+' mm';
+  $('#quality').textContent=`Tracked · ${persistent.length} track filament`;
+  $('#short').textContent=`x ${(a.x/s).toFixed(0)} px`;$('#long').textContent=`x ${(b.x/s).toFixed(0)} px`;
+  $('#pitch').textContent=median(gaps).toFixed(1)+' px';
+  $('#stabTxt').textContent=Math.round(stab*100)+'%';
+  const bar=$('#stabBar');bar.style.width=(stab*100)+'%';bar.style.background=stab>.75?'var(--accent)':stab>.4?'var(--warn)':'var(--danger)';
+  setStep('#stFil',true,`${persistent.length} track bertahan (≥5 dari 12 frame)`,'#detail');
+  recB.disabled=false;
+  draw(w,h,vw,vh,tickXs,tips,{a,b});
+ }else{
+  latest=null;recB.disabled=true;mmHist=[];
+  $('#result').textContent='—';$('#hudVal').textContent='…';$('#res').textContent='Tracking…';
+  $('#quality').textContent=tickXs.length<4?'Penggaris belum terbaca cukup jelas':`Mengumpulkan track stabil (${persistent.length})`;
+  $('#short').textContent='—';$('#long').textContent='—';$('#pitch').textContent=gaps.length?median(gaps).toFixed(1)+' px':'—';
+  $('#stabTxt').textContent='—';$('#stabBar').style.width='0';
+  setStep('#stFil',false,`Kandidat ${tips.length} · persisten ${persistent.length}`,'#detail');
+  draw(w,h,vw,vh,tickXs,tips,null);
+ }
+}
+function draw(w,h,vw,vh,ticks,tips,chosen){
+ const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ if(canvas.width!==Math.round(r.width*dpr)||canvas.height!==Math.round(r.height*dpr)){canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);}
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
+ const ar=vw/vh,cr=r.width/r.height;let dw,dh,ox,oy;if(ar>cr){dw=r.width;dh=dw/ar;ox=0;oy=(r.height-dh)/2;}else{dh=r.height;dw=dh*ar;oy=0;ox=(r.width-dw)/2;}
+ const map=p=>({x:ox+p.x/w*dw,y:oy+p.y/h*dh});
+ for(const x of ticks){const p=map({x,y:h*.62});ctx.strokeStyle='rgba(255,210,65,.7)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x,p.y-8);ctx.lineTo(p.x,p.y+8);ctx.stroke();}
+ for(const p of tips){const q=map(p);ctx.fillStyle='#ffd34e';ctx.beginPath();ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill();}
+ if(chosen){
+  const A=map(chosen.a),B=map(chosen.b);
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.setLineDash([5,5]);ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(A.x,Math.min(A.y,B.y)-30);ctx.lineTo(A.x,Math.max(A.y,B.y)+30);ctx.moveTo(B.x,Math.min(A.y,B.y)-30);ctx.lineTo(B.x,Math.max(A.y,B.y)+30);ctx.stroke();ctx.setLineDash([]);
+  ctx.strokeStyle='#ff4545';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();
+  mark(A,'SHORTEST','#20df88');mark(B,'LONGEST','#ff4545');
+ }
+ function mark(p,t,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.font='bold 12px system-ui,Arial';ctx.lineWidth=3;ctx.strokeStyle='#0b1118';ctx.strokeText(t,p.x+10,p.y-9);ctx.fillStyle='#fff';ctx.fillText(t,p.x+10,p.y-9);}
+}
+
+/* ---------- Riwayat & export ---------- */
+const fmtT=d=>d.toLocaleTimeString('id-ID',{hour12:false});
+function renderLog(){
+ const rows=$('#rows');
+ rows.innerHTML=log.slice().reverse().map(e=>`<tr><td class="mono">${e.id}</td><td class="mono">${fmtT(e.time)}</td><td class="mono"><b>${e.mm.toFixed(2)}</b></td><td><span class="tag ${e.stab>.75?'good':'mid'}">${Math.round(e.stab*100)}%</span></td><td style="text-align:right"><button class="x" data-id="${e.id}" title="Hapus">✕</button></td></tr>`).join('');
+ $('#noRows').hidden=log.length>0;
+ const v=log.map(e=>e.mm);
+ $('#sN').textContent=v.length;
+ $('#sAvg').textContent=v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):'—';
+ $('#sMin').textContent=v.length?Math.min(...v).toFixed(2):'—';
+ $('#sMax').textContent=v.length?Math.max(...v).toFixed(2):'—';
+ saveB.disabled=clearB.disabled=!log.length;
+}
+let seq=0;
+function record(){if(!latest)return;log.push({id:++seq,time:latest.time,mm:latest.mm,stab:latest.stab,tips:latest.tips,tickCount:latest.tickCount});renderLog();toast('Tercatat: '+latest.mm.toFixed(2)+' mm');}
+$('#rows').addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;log=log.filter(x=>x.id!==+b.dataset.id);renderLog();});
+clearB.onclick=()=>{if(confirm('Hapus semua riwayat pengukuran?')){log=[];seq=0;renderLog();}};
+saveB.onclick=()=>{
+ if(!log.length)return;
+ const rows=[['No','Timestamp','Distance_mm','Stability_pct','Filament_tracks','Ruler_ticks','Mm_per_tick']].concat(log.map(e=>[e.id,e.time.toISOString(),e.mm.toFixed(3),Math.round(e.stab*100),e.tips,e.tickCount,MM_PER_TICK]));
+ const blob=new Blob([rows.map(r=>r.join(',')).join('\r\n')],{type:'text/csv'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='steel_cord_measurement.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+startB.onclick=()=>startCamera();stopB.onclick=stopCamera;recB.onclick=record;
+$('#camSel').onchange=e=>startCamera(e.target.value);
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('select,input,button')&&!recB.disabled){e.preventDefault();record();}});
+renderLog();
+})();
+</script>
+</body></html>
