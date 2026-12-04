@@ -159,6 +159,7 @@ footer{max-width:1440px;margin:0 auto 28px;padding:0 20px;color:var(--muted);fon
       <button class="btn primary" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>Start Camera</button>
       <button class="btn" id="stop" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
       <select class="select" id="camSel" title="Pilih kamera" hidden></select>
+      <button class="btn" id="pick" title="Bekukan frame lalu tap ujung terpendek dan terpanjang">Pilih ujung manual</button>
       <button class="btn" id="calib" title="Klik 2 garis skala dengan jarak diketahui">Kalibrasi manual</button>
       <span class="spacer"></span>
       <button class="btn primary" id="record" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Catat hasil <kbd>Space</kbd></button>
@@ -226,7 +227,7 @@ const video=$('#video'),canvas=$('#overlay'),ctx=canvas.getContext('2d');
 const startB=$('#start'),stopB=$('#stop'),saveB=$('#save'),recB=$('#record'),clearB=$('#clear');
 const work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
 let MM_PER_TICK=1;
-let manual=null,calMode=false,calPts=[],mapInfo=null;
+let manual=null,calMode=false,pickMode=false,manualEnds=null,calPts=[],mapInfo=null;
 let stream=null,active=false,raf=0,last=0,latest=null,endpointFrames=[],mmHist=[],log=[],frames=0,fpsT=performance.now();
 
 /* ---------- UI helpers ---------- */
@@ -336,7 +337,7 @@ function detectWireTips(data,w,h){
   if(!g){g={pts:[],lastY:p.y,meanY:p.y,meanX:p.x};groups.push(g);}
   g.pts.push(p);g.lastY=p.y;g.meanY=g.pts.reduce((s,q)=>s+q.y,0)/g.pts.length;g.meanX=g.pts.reduce((s,q)=>s+q.x,0)/g.pts.length;
  }
- const tips=groups.filter(g=>g.pts.length>=2).map(g=>({
+ const tips=groups.filter(g=>g.pts.length>=4).map(g=>({
   x:median(g.pts.map(p=>p.x)),y:median(g.pts.map(p=>p.y)),support:g.pts.length
  })).filter(p=>p.x>w*.08&&p.x<w*.98);
  // Merge duplicate detections of the same wire edge.
@@ -411,6 +412,7 @@ function analyse(){
   const shortest=persistent[0],longest=persistent[persistent.length-1];
   mm=Math.abs(longest.x-shortest.x)/pxmm;selected={shortest,longest};
  }
+ if(manualEnds&&pxmm){const A=manualEnds[0],B=manualEnds[1];mm=Math.abs(B.x-A.x)*s/pxmm;selected={shortest:{x:A.x*s,y:A.y*s},longest:{x:B.x*s,y:B.y*s}};}
  const pmTxt=pxmm?(pxmm/s).toFixed(1)+' px/mm'+(manual?' (manual)':''):'—';
   $('#tickChip').textContent=tickXs.length+' garis';
  $('#ticks').textContent=tickXs.length?tickXs.length+' garis':'—';
@@ -422,12 +424,12 @@ function analyse(){
   const stab=mmHist.length<4?0:Math.max(0,Math.min(1,1-spread/(MM_PER_TICK*2)));
   latest={mm:sm,spread,stab,tips:persistent.length,tickCount:tickXs.length,time:new Date()};
   $('#result').textContent=sm.toFixed(2);$('#hudVal').textContent=sm.toFixed(2);$('#res').textContent=sm.toFixed(2)+' mm';
-  $('#quality').textContent=`Tracked · ${persistent.length} track filament`;
+  $('#quality').textContent=manualEnds?'Titik manual · frame dibekukan':`Tracked · ${persistent.length} track filament`;
   $('#short').textContent=`x ${(a.x/s).toFixed(0)} px`;$('#long').textContent=`x ${(b.x/s).toFixed(0)} px`;
   $('#pitch').textContent=pmTxt;
   $('#stabTxt').textContent=Math.round(stab*100)+'%';
   const bar=$('#stabBar');bar.style.width=(stab*100)+'%';bar.style.background=stab>.75?'var(--accent)':stab>.4?'var(--warn)':'var(--danger)';
-  setStep('#stFil',true,`${persistent.length} track bertahan (≥5 dari 12 frame)`,'#detail');
+  setStep('#stFil',true,manualEnds?'Ujung dipilih manual':`${persistent.length} track bertahan (≥5 dari 12 frame)`,'#detail');
   recB.disabled=false;
   draw(w,h,vw,vh,tickXs,tips,{a,b});
  }else{
@@ -487,12 +489,15 @@ saveB.onclick=()=>{
 startB.onclick=()=>startCamera();stopB.onclick=stopCamera;recB.onclick=record;
 $('#camSel').onchange=e=>startCamera(e.target.value);
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('select,input,button')&&!recB.disabled){e.preventDefault();record();}});
-const calB=$('#calib');
-function calUI(){calB.textContent=manual?'Skala manual ✕ reset':calMode?'Klik 2 garis skala…':'Kalibrasi manual';canvas.style.pointerEvents=calMode?'auto':'none';canvas.style.cursor=calMode?'crosshair':'';}
-calB.onclick=()=>{if(manual){manual=null;mmHist=[];}else{calMode=!calMode;calPts=[];}calUI();};
+const calB=$('#calib'),pickB=$('#pick');
+pickB.onclick=()=>{if(manualEnds||pickMode){manualEnds=null;pickMode=false;calPts=[];mmHist=[];if(stream)video.play();}else{if(!active)return toast('Mulai kamera dulu');pickMode=true;calMode=false;calPts=[];video.pause();toast('Tap ujung TERPENDEK dulu');}calUI();};
+function calUI(){calB.textContent=manual?'Skala manual ✕ reset':calMode?'Klik 2 garis skala…':'Kalibrasi manual';canvas.style.pointerEvents=(calMode||pickMode)?'auto':'none';canvas.style.cursor=(calMode||pickMode)?'crosshair':'';
+ pickB.textContent=manualEnds?'Titik manual ✕ lanjut live':pickMode?(calPts.length?'Tap ujung TERPANJANG…':'Tap ujung TERPENDEK…'):'Pilih ujung manual';}
+calB.onclick=()=>{pickMode=false;if(manual){manual=null;mmHist=[];}else{calMode=!calMode;calPts=[];}calUI();};
 canvas.addEventListener('click',e=>{
- if(!calMode||!mapInfo)return;const r=canvas.getBoundingClientRect(),m=mapInfo;
+ if(!(calMode||pickMode)||!mapInfo)return;const r=canvas.getBoundingClientRect(),m=mapInfo;
  calPts.push({x:(e.clientX-r.left-m.ox)/m.dw*m.vw,y:(e.clientY-r.top-m.oy)/m.dh*m.vh});
+ if(pickMode){if(calPts.length<2){toast('Sekarang tap ujung TERPANJANG');calUI();return;}manualEnds=calPts.slice();pickMode=false;calPts=[];mmHist=[];calUI();return;}
  if(calPts.length<2)return;
  const d=Math.abs(calPts[1].x-calPts[0].x),v=parseFloat((prompt('Jarak kedua garis yang Anda klik (mm)?','10')||'').replace(',','.'));
  if(d>5&&v>0){manual=d/v;mmHist=[];toast('Skala manual: '+manual.toFixed(1)+' px/mm');}
